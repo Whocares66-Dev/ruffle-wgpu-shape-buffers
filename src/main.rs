@@ -10,7 +10,8 @@ use ruffle_render::bitmap::{BitmapHandle, BitmapSize, BitmapSource};
 use ruffle_render::shape_utils::DistilledShape;
 use ruffle_render_wgpu::backend::WgpuRenderBackend;
 use swf::{
-    Color, FillStyle, Point, PointDelta, Rectangle, Shape, ShapeFlag, ShapeRecord, ShapeStyles, StyleChangeData, Twips,
+    Color, Compression, FillStyle, Fixed8, Header, PlaceObject, PlaceObjectAction, Point, PointDelta, Rectangle, Shape,
+    ShapeFlag, ShapeRecord, ShapeStyles, StyleChangeData, Tag, Twips,
 };
 use wgpu::util::DeviceExt;
 
@@ -121,11 +122,72 @@ fn print_sample(label: &str, s: &MemSample) {
     }
 }
 
+fn write_repro_swf(path: &str, count: usize) {
+    let count = count.min(u16::MAX as usize - 1) as u16;
+    let mut tags = Vec::with_capacity(count as usize * 2 + 1);
+    for id in 1..=count {
+        tags.push(Tag::DefineShape(Box::new(solid_quad_shape(id))));
+        tags.push(Tag::PlaceObject(Box::new(PlaceObject {
+            version: 2,
+            action: PlaceObjectAction::Place(id),
+            depth: id,
+            matrix: None,
+            color_transform: None,
+            ratio: None,
+            name: None,
+            clip_depth: None,
+            class_name: None,
+            filters: None,
+            background_color: None,
+            blend_mode: None,
+            clip_actions: None,
+            has_image: false,
+            is_bitmap_cached: None,
+            is_visible: None,
+            amf_data: None,
+        })));
+    }
+    tags.push(Tag::ShowFrame);
+    let header = Header {
+        compression: Compression::Zlib,
+        version: 8,
+        stage_size: Rectangle {
+            x_min: Twips::ZERO,
+            x_max: Twips::from_pixels(64.0),
+            y_min: Twips::ZERO,
+            y_max: Twips::from_pixels(64.0),
+        },
+        frame_rate: Fixed8::from_f32(30.0),
+        num_frames: 1,
+    };
+    let mut out = Vec::new();
+    swf::write_swf(&header, &tags, &mut out).expect("write repro swf");
+    std::fs::write(path, &out).expect("save repro swf");
+    println!("Wrote {path} ({} bytes: {count} DefineShape4 solid quads placed on stage)", out.len());
+}
+
 fn main() {
-    let count: usize = std::env::args()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(2000);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut write_swf_path: Option<String> = None;
+    let mut count: usize = 2000;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--write-swf" {
+            if let Some(path) = args.get(i + 1) {
+                write_swf_path = Some(path.clone());
+                i += 2;
+                continue;
+            }
+        } else if let Ok(n) = args[i].parse::<usize>() {
+            count = n;
+        }
+        i += 1;
+    }
+
+    if let Some(path) = write_swf_path {
+        write_repro_swf(&path, count);
+        return;
+    }
 
     let mut backend = WgpuRenderBackend::for_offscreen(
         (64, 64),

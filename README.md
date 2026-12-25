@@ -10,7 +10,11 @@ Pinned to upstream `ruffle-rs/ruffle` `master` at `8ac301c9348f11229d988b301eec4
 cargo run --release
 # Optional: pass shape count (default 2000)
 cargo run --release -- 4000
+# Regenerate standalone repro.swf (2000 DefineShape4 solid quads placed on stage)
+cargo run --release -- --write-swf repro.swf
 ```
+
+A pre-generated standalone `repro.swf` is included in the repository root and can be loaded directly in `ruffle_desktop` or `ruffle_web`.
 
 ## Results
 
